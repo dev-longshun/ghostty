@@ -20,16 +20,18 @@ pub fn parse(out: []u8, bytes: []const u8) ![]u8 {
             continue;
         }
 
-        // Parse the escape sequence
-        switch (std.zig.string_literal.parseEscapeSequence(
-            bytes,
-            &src_i,
-        )) {
+        const escape_char_index = src_i + 1;
+        const cp = switch (std.zig.string_literal.parseEscapeSequence(bytes, &src_i)) {
             .failure => return error.InvalidString,
-            .success => |cp| dst_i += try std.unicode.utf8Encode(
-                cp,
-                out[dst_i..],
-            ),
+            .success => |value| value,
+        };
+
+        // Zig's \xNN denotes a single byte, even when it is part of a UTF-8 sequence.
+        if (bytes[escape_char_index] == 'x') {
+            out[dst_i] = @intCast(cp);
+            dst_i += 1;
+        } else {
+            dst_i += try std.unicode.utf8Encode(cp, out[dst_i..]);
         }
     }
 
@@ -98,6 +100,22 @@ test "parse: escapes" {
         const result = try parse(&buf, "hello\\u{1F601}world");
         try testing.expectEqualStrings("hello\u{1F601}world", result);
     }
+}
+
+test "parse: stringEscape round trip in place" {
+    const input = "echo 中文测试 /tmp/开工 \"q\" \\ \n";
+    var buf: [128]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buf);
+    try std.zig.stringEscape(input, &writer);
+
+    const escaped = writer.buffered();
+    try std.testing.expectEqualSlices(u8, input, try parse(escaped, escaped));
+}
+
+test "parse: hex escapes preserve UTF-8 bytes" {
+    var buf: [3]u8 = undefined;
+    const result = try parse(&buf, "\\xe5\\xbc\\x80");
+    try std.testing.expectEqualSlices(u8, "开", result);
 }
 
 test "codepointIterator: empty" {

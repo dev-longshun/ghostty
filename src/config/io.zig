@@ -246,6 +246,22 @@ pub const RepeatableReadableIO = struct {
         try list.parseCLI(alloc, "");
         try testing.expectEqual(@as(usize, 0), list.list.items.len);
     }
+
+    test "cloneParsed: raw initial input" {
+        var arena = ArenaAllocator.init(std.testing.allocator);
+        defer arena.deinit();
+        const alloc = arena.allocator();
+
+        const input = "echo 开工\n";
+        var buf: std.Io.Writer.Allocating = .init(alloc);
+        defer buf.deinit();
+        try std.zig.stringEscape(input, &buf.writer);
+        var list: Self = .{};
+        try list.list.append(alloc, .{ .raw = try buf.toOwnedSliceSentinel(0) });
+
+        const parsed = try list.cloneParsed(alloc);
+        try std.testing.expectEqualSlices(u8, input, parsed.list.items[0].raw);
+    }
 };
 
 test {
